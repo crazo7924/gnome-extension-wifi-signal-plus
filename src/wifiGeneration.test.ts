@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
 import {
     parseIwLinkOutput,
     parseIwScanDump,
@@ -10,52 +11,52 @@ import {
     getGenerationDescription,
     getGenerationIconFilename,
     isKnownGeneration,
-} from './wifiGeneration';
+} from './wifiGeneration.js';
 import {
     GUARD_INTERVALS,
     asBitrateMbps,
     asSignalPercent,
     getSignalQualityFromPercent,
     getSpeedQuality,
-} from './types';
+} from './types.js';
 
 describe('createEmptyIwLinkInfo', () => {
     it('should create an object with all null values and UNKNOWN generation', () => {
         const info = createEmptyIwLinkInfo();
 
-        expect(info.generation).toBe(WIFI_GENERATIONS.UNKNOWN);
-        expect(info.standard).toBeNull();
-        expect(info.mcs).toBeNull();
-        expect(info.nss).toBeNull();
-        expect(info.guardInterval).toBeNull();
-        expect(info.channelWidth).toBeNull();
-        expect(info.txBitrate).toBeNull();
-        expect(info.rxBitrate).toBeNull();
-        expect(info.signal).toBeNull();
-        expect(info.frequency).toBeNull();
-        expect(info.ssid).toBeNull();
-        expect(info.bssid).toBeNull();
+        assert.strictEqual(info.generation, WIFI_GENERATIONS.UNKNOWN);
+        assert.strictEqual(info.standard, null);
+        assert.strictEqual(info.mcs, null);
+        assert.strictEqual(info.nss, null);
+        assert.strictEqual(info.guardInterval, null);
+        assert.strictEqual(info.channelWidth, null);
+        assert.strictEqual(info.txBitrate, null);
+        assert.strictEqual(info.rxBitrate, null);
+        assert.strictEqual(info.signal, null);
+        assert.strictEqual(info.frequency, null);
+        assert.strictEqual(info.ssid, null);
+        assert.strictEqual(info.bssid, null);
     });
 
     it('should return a frozen object', () => {
         const info = createEmptyIwLinkInfo();
-        expect(Object.isFrozen(info)).toBe(true);
+        assert.strictEqual(Object.isFrozen(info), true);
     });
 });
 
 describe('isKnownGeneration', () => {
     it('should return true for known generations', () => {
-        expect(isKnownGeneration(WIFI_GENERATIONS.WIFI_1)).toBe(true);
-        expect(isKnownGeneration(WIFI_GENERATIONS.WIFI_2)).toBe(true);
-        expect(isKnownGeneration(WIFI_GENERATIONS.WIFI_3)).toBe(true);
-        expect(isKnownGeneration(WIFI_GENERATIONS.WIFI_4)).toBe(true);
-        expect(isKnownGeneration(WIFI_GENERATIONS.WIFI_5)).toBe(true);
-        expect(isKnownGeneration(WIFI_GENERATIONS.WIFI_6)).toBe(true);
-        expect(isKnownGeneration(WIFI_GENERATIONS.WIFI_7)).toBe(true);
+        assert.strictEqual(isKnownGeneration(WIFI_GENERATIONS.WIFI_1), true);
+        assert.strictEqual(isKnownGeneration(WIFI_GENERATIONS.WIFI_2), true);
+        assert.strictEqual(isKnownGeneration(WIFI_GENERATIONS.WIFI_3), true);
+        assert.strictEqual(isKnownGeneration(WIFI_GENERATIONS.WIFI_4), true);
+        assert.strictEqual(isKnownGeneration(WIFI_GENERATIONS.WIFI_5), true);
+        assert.strictEqual(isKnownGeneration(WIFI_GENERATIONS.WIFI_6), true);
+        assert.strictEqual(isKnownGeneration(WIFI_GENERATIONS.WIFI_7), true);
     });
 
     it('should return false for UNKNOWN', () => {
-        expect(isKnownGeneration(WIFI_GENERATIONS.UNKNOWN)).toBe(false);
+        assert.strictEqual(isKnownGeneration(WIFI_GENERATIONS.UNKNOWN), false);
     });
 });
 
@@ -63,19 +64,32 @@ describe('parseIwLinkOutput', () => {
     it('should return empty info for empty input', () => {
         const result = parseIwLinkOutput('');
 
-        expect(result.generation).toBe(WIFI_GENERATIONS.UNKNOWN);
-        expect(result.ssid).toBeNull();
+        assert.strictEqual(result.generation, WIFI_GENERATIONS.UNKNOWN);
+        assert.strictEqual(result.ssid, null);
     });
 
     it('should return empty info for "Not connected"', () => {
         const result = parseIwLinkOutput('Not connected.');
 
-        expect(result.generation).toBe(WIFI_GENERATIONS.UNKNOWN);
+        assert.strictEqual(result.generation, WIFI_GENERATIONS.UNKNOWN);
+    });
+
+    it('should not misparse an SSID containing "Not connected"', () => {
+        const iwOutput = `Connected to aa:bb:cc:dd:ee:ff (on wlan0)
+	SSID: Router Not connected
+	freq: 5180
+	signal: -50 dBm
+	tx bitrate: 866.7 MBit/s VHT-MCS 9 80MHz VHT-NSS 2`;
+
+        const result = parseIwLinkOutput(iwOutput);
+
+        assert.strictEqual(result.generation, WIFI_GENERATIONS.WIFI_5);
+        assert.strictEqual(result.ssid, 'Router Not connected');
     });
 
     it('should return a frozen result', () => {
         const result = parseIwLinkOutput('Connected to 00:00:00:00:00:00 (on wlan0)');
-        expect(Object.isFrozen(result)).toBe(true);
+        assert.strictEqual(Object.isFrozen(result), true);
     });
 
     describe('WiFi 6 (HE) detection', () => {
@@ -94,18 +108,18 @@ describe('parseIwLinkOutput', () => {
 
             const result = parseIwLinkOutput(iwOutput);
 
-            expect(result.generation).toBe(WIFI_GENERATIONS.WIFI_6);
-            expect(result.standard).toBe('802.11ax');
-            expect(result.ssid).toBe('LaccordeonCoworking');
-            expect(result.bssid).toBe('ae:8b:a9:51:30:23');
-            expect(result.frequency).toBe(5220.0);
-            expect(result.signal).toBe(-39);
-            expect(result.mcs).toBe(11);
-            expect(result.nss).toBe(2);
-            expect(result.guardInterval).toBe(GUARD_INTERVALS.NORMAL);
-            expect(result.channelWidth).toBe(40);
-            expect(result.txBitrate).toBe(573.5);
-            expect(result.rxBitrate).toBe(573.5);
+            assert.strictEqual(result.generation, WIFI_GENERATIONS.WIFI_6);
+            assert.strictEqual(result.standard, '802.11ax');
+            assert.strictEqual(result.ssid, 'LaccordeonCoworking');
+            assert.strictEqual(result.bssid, 'ae:8b:a9:51:30:23');
+            assert.strictEqual(result.frequency, 5220.0);
+            assert.strictEqual(result.signal, -39);
+            assert.strictEqual(result.mcs, 11);
+            assert.strictEqual(result.nss, 2);
+            assert.strictEqual(result.guardInterval, GUARD_INTERVALS.NORMAL);
+            assert.strictEqual(result.channelWidth, 40);
+            assert.strictEqual(result.txBitrate, 573.5);
+            assert.strictEqual(result.rxBitrate, 573.5);
         });
 
         it('should parse all HE guard interval values correctly', () => {
@@ -121,7 +135,7 @@ describe('parseIwLinkOutput', () => {
 
                 const result = parseIwLinkOutput(iwOutput);
 
-                expect(result.guardInterval).toBe(expected);
+                assert.strictEqual(result.guardInterval, expected);
             }
         });
     });
@@ -137,11 +151,11 @@ describe('parseIwLinkOutput', () => {
 
             const result = parseIwLinkOutput(iwOutput);
 
-            expect(result.generation).toBe(WIFI_GENERATIONS.WIFI_5);
-            expect(result.standard).toBe('802.11ac');
-            expect(result.mcs).toBe(9);
-            expect(result.nss).toBe(2);
-            expect(result.channelWidth).toBe(80);
+            assert.strictEqual(result.generation, WIFI_GENERATIONS.WIFI_5);
+            assert.strictEqual(result.standard, '802.11ac');
+            assert.strictEqual(result.mcs, 9);
+            assert.strictEqual(result.nss, 2);
+            assert.strictEqual(result.channelWidth, 80);
         });
 
         it('should detect short GI for VHT', () => {
@@ -150,7 +164,7 @@ describe('parseIwLinkOutput', () => {
 
             const result = parseIwLinkOutput(iwOutput);
 
-            expect(result.guardInterval).toBe(GUARD_INTERVALS.SHORT);
+            assert.strictEqual(result.guardInterval, GUARD_INTERVALS.SHORT);
         });
 
         it('should use normal GI when short GI not present', () => {
@@ -159,7 +173,7 @@ describe('parseIwLinkOutput', () => {
 
             const result = parseIwLinkOutput(iwOutput);
 
-            expect(result.guardInterval).toBe(GUARD_INTERVALS.NORMAL);
+            assert.strictEqual(result.guardInterval, GUARD_INTERVALS.NORMAL);
         });
     });
 
@@ -174,12 +188,12 @@ describe('parseIwLinkOutput', () => {
 
             const result = parseIwLinkOutput(iwOutput);
 
-            expect(result.generation).toBe(WIFI_GENERATIONS.WIFI_4);
-            expect(result.standard).toBe('802.11n');
-            expect(result.mcs).toBe(7);
-            expect(result.nss).toBe(1);
-            expect(result.channelWidth).toBe(20);
-            expect(result.guardInterval).toBe(GUARD_INTERVALS.SHORT);
+            assert.strictEqual(result.generation, WIFI_GENERATIONS.WIFI_4);
+            assert.strictEqual(result.standard, '802.11n');
+            assert.strictEqual(result.mcs, 7);
+            assert.strictEqual(result.nss, 1);
+            assert.strictEqual(result.channelWidth, 20);
+            assert.strictEqual(result.guardInterval, GUARD_INTERVALS.SHORT);
         });
 
         it('should derive NSS from MCS index', () => {
@@ -198,7 +212,7 @@ describe('parseIwLinkOutput', () => {
 
                 const result = parseIwLinkOutput(iwOutput);
 
-                expect(result.nss).toBe(expectedNss);
+                assert.strictEqual(result.nss, expectedNss);
             }
         });
     });
@@ -214,11 +228,11 @@ describe('parseIwLinkOutput', () => {
 
             const result = parseIwLinkOutput(iwOutput);
 
-            expect(result.generation).toBe(WIFI_GENERATIONS.WIFI_7);
-            expect(result.standard).toBe('802.11be');
-            expect(result.mcs).toBe(13);
-            expect(result.nss).toBe(2);
-            expect(result.channelWidth).toBe(160);
+            assert.strictEqual(result.generation, WIFI_GENERATIONS.WIFI_7);
+            assert.strictEqual(result.standard, '802.11be');
+            assert.strictEqual(result.mcs, 13);
+            assert.strictEqual(result.nss, 2);
+            assert.strictEqual(result.channelWidth, 160);
         });
     });
 
@@ -230,9 +244,9 @@ describe('parseIwLinkOutput', () => {
 
             const result = parseIwLinkOutput(iwOutput);
 
-            expect(result.generation).toBe(WIFI_GENERATIONS.WIFI_6);
-            expect(result.txBitrate).toBe(100);
-            expect(result.rxBitrate).toBe(200);
+            assert.strictEqual(result.generation, WIFI_GENERATIONS.WIFI_6);
+            assert.strictEqual(result.txBitrate, 100);
+            assert.strictEqual(result.rxBitrate, 200);
         });
     });
 });
@@ -249,8 +263,8 @@ describe('legacy WiFi detection', () => {
 
             const result = parseIwLinkOutput(iwOutput);
 
-            expect(result.generation).toBe(WIFI_GENERATIONS.WIFI_2);
-            expect(result.standard).toBe('802.11a');
+            assert.strictEqual(result.generation, WIFI_GENERATIONS.WIFI_2);
+            assert.strictEqual(result.standard, '802.11a');
         });
     });
 
@@ -265,8 +279,8 @@ describe('legacy WiFi detection', () => {
 
             const result = parseIwLinkOutput(iwOutput);
 
-            expect(result.generation).toBe(WIFI_GENERATIONS.WIFI_1);
-            expect(result.standard).toBe('802.11b');
+            assert.strictEqual(result.generation, WIFI_GENERATIONS.WIFI_1);
+            assert.strictEqual(result.standard, '802.11b');
         });
 
         it('should detect WiFi 1 for 2.4 GHz with 1 Mbps bitrate', () => {
@@ -277,7 +291,7 @@ describe('legacy WiFi detection', () => {
 
             const result = parseIwLinkOutput(iwOutput);
 
-            expect(result.generation).toBe(WIFI_GENERATIONS.WIFI_1);
+            assert.strictEqual(result.generation, WIFI_GENERATIONS.WIFI_1);
         });
     });
 
@@ -292,8 +306,8 @@ describe('legacy WiFi detection', () => {
 
             const result = parseIwLinkOutput(iwOutput);
 
-            expect(result.generation).toBe(WIFI_GENERATIONS.WIFI_3);
-            expect(result.standard).toBe('802.11g');
+            assert.strictEqual(result.generation, WIFI_GENERATIONS.WIFI_3);
+            assert.strictEqual(result.standard, '802.11g');
         });
 
         it('should detect WiFi 3 for 2.4 GHz with 12 Mbps bitrate', () => {
@@ -304,7 +318,7 @@ describe('legacy WiFi detection', () => {
 
             const result = parseIwLinkOutput(iwOutput);
 
-            expect(result.generation).toBe(WIFI_GENERATIONS.WIFI_3);
+            assert.strictEqual(result.generation, WIFI_GENERATIONS.WIFI_3);
         });
     });
 
@@ -317,7 +331,7 @@ describe('legacy WiFi detection', () => {
 
             const result = parseIwLinkOutput(iwOutput);
 
-            expect(result.generation).toBe(WIFI_GENERATIONS.WIFI_4);
+            assert.strictEqual(result.generation, WIFI_GENERATIONS.WIFI_4);
         });
     });
 
@@ -329,7 +343,7 @@ describe('legacy WiFi detection', () => {
 
             const result = parseIwLinkOutput(iwOutput);
 
-            expect(result.generation).toBe(WIFI_GENERATIONS.UNKNOWN);
+            assert.strictEqual(result.generation, WIFI_GENERATIONS.UNKNOWN);
         });
 
         it('should remain UNKNOWN without bitrate on 2.4 GHz', () => {
@@ -339,104 +353,104 @@ describe('legacy WiFi detection', () => {
 
             const result = parseIwLinkOutput(iwOutput);
 
-            expect(result.generation).toBe(WIFI_GENERATIONS.UNKNOWN);
+            assert.strictEqual(result.generation, WIFI_GENERATIONS.UNKNOWN);
         });
     });
 });
 
 describe('getGenerationLabel', () => {
     it('should return "WiFi X" for known generations', () => {
-        expect(getGenerationLabel(WIFI_GENERATIONS.WIFI_1)).toBe('WiFi 1');
-        expect(getGenerationLabel(WIFI_GENERATIONS.WIFI_2)).toBe('WiFi 2');
-        expect(getGenerationLabel(WIFI_GENERATIONS.WIFI_3)).toBe('WiFi 3');
-        expect(getGenerationLabel(WIFI_GENERATIONS.WIFI_4)).toBe('WiFi 4');
-        expect(getGenerationLabel(WIFI_GENERATIONS.WIFI_5)).toBe('WiFi 5');
-        expect(getGenerationLabel(WIFI_GENERATIONS.WIFI_6)).toBe('WiFi 6');
-        expect(getGenerationLabel(WIFI_GENERATIONS.WIFI_7)).toBe('WiFi 7');
+        assert.strictEqual(getGenerationLabel(WIFI_GENERATIONS.WIFI_1), 'WiFi 1');
+        assert.strictEqual(getGenerationLabel(WIFI_GENERATIONS.WIFI_2), 'WiFi 2');
+        assert.strictEqual(getGenerationLabel(WIFI_GENERATIONS.WIFI_3), 'WiFi 3');
+        assert.strictEqual(getGenerationLabel(WIFI_GENERATIONS.WIFI_4), 'WiFi 4');
+        assert.strictEqual(getGenerationLabel(WIFI_GENERATIONS.WIFI_5), 'WiFi 5');
+        assert.strictEqual(getGenerationLabel(WIFI_GENERATIONS.WIFI_6), 'WiFi 6');
+        assert.strictEqual(getGenerationLabel(WIFI_GENERATIONS.WIFI_7), 'WiFi 7');
     });
 
     it('should return "WiFi" for UNKNOWN', () => {
-        expect(getGenerationLabel(WIFI_GENERATIONS.UNKNOWN)).toBe('WiFi');
+        assert.strictEqual(getGenerationLabel(WIFI_GENERATIONS.UNKNOWN), 'WiFi');
     });
 });
 
 describe('getGenerationDescription', () => {
     it('should return full description with IEEE standard', () => {
-        expect(getGenerationDescription(WIFI_GENERATIONS.WIFI_1)).toBe('WiFi 1 (802.11b)');
-        expect(getGenerationDescription(WIFI_GENERATIONS.WIFI_2)).toBe('WiFi 2 (802.11a)');
-        expect(getGenerationDescription(WIFI_GENERATIONS.WIFI_3)).toBe('WiFi 3 (802.11g)');
-        expect(getGenerationDescription(WIFI_GENERATIONS.WIFI_4)).toBe('WiFi 4 (802.11n)');
-        expect(getGenerationDescription(WIFI_GENERATIONS.WIFI_5)).toBe('WiFi 5 (802.11ac)');
-        expect(getGenerationDescription(WIFI_GENERATIONS.WIFI_6)).toBe('WiFi 6 (802.11ax)');
-        expect(getGenerationDescription(WIFI_GENERATIONS.WIFI_7)).toBe('WiFi 7 (802.11be)');
+        assert.strictEqual(getGenerationDescription(WIFI_GENERATIONS.WIFI_1), 'WiFi 1 (802.11b)');
+        assert.strictEqual(getGenerationDescription(WIFI_GENERATIONS.WIFI_2), 'WiFi 2 (802.11a)');
+        assert.strictEqual(getGenerationDescription(WIFI_GENERATIONS.WIFI_3), 'WiFi 3 (802.11g)');
+        assert.strictEqual(getGenerationDescription(WIFI_GENERATIONS.WIFI_4), 'WiFi 4 (802.11n)');
+        assert.strictEqual(getGenerationDescription(WIFI_GENERATIONS.WIFI_5), 'WiFi 5 (802.11ac)');
+        assert.strictEqual(getGenerationDescription(WIFI_GENERATIONS.WIFI_6), 'WiFi 6 (802.11ax)');
+        assert.strictEqual(getGenerationDescription(WIFI_GENERATIONS.WIFI_7), 'WiFi 7 (802.11be)');
     });
 
     it('should return "WiFi" for UNKNOWN', () => {
-        expect(getGenerationDescription(WIFI_GENERATIONS.UNKNOWN)).toBe('WiFi');
+        assert.strictEqual(getGenerationDescription(WIFI_GENERATIONS.UNKNOWN), 'WiFi');
     });
 });
 
 describe('getGenerationIconFilename', () => {
     it('should return PNG filename for WiFi 4-7', () => {
-        expect(getGenerationIconFilename(WIFI_GENERATIONS.WIFI_4)).toBe('wifi-4.png');
-        expect(getGenerationIconFilename(WIFI_GENERATIONS.WIFI_5)).toBe('wifi-5.png');
-        expect(getGenerationIconFilename(WIFI_GENERATIONS.WIFI_6)).toBe('wifi-6.png');
-        expect(getGenerationIconFilename(WIFI_GENERATIONS.WIFI_7)).toBe('wifi-7.png');
+        assert.strictEqual(getGenerationIconFilename(WIFI_GENERATIONS.WIFI_4), 'wifi-4.png');
+        assert.strictEqual(getGenerationIconFilename(WIFI_GENERATIONS.WIFI_5), 'wifi-5.png');
+        assert.strictEqual(getGenerationIconFilename(WIFI_GENERATIONS.WIFI_6), 'wifi-6.png');
+        assert.strictEqual(getGenerationIconFilename(WIFI_GENERATIONS.WIFI_7), 'wifi-7.png');
     });
 
     it('should return SVG filename for WiFi 1-3', () => {
-        expect(getGenerationIconFilename(WIFI_GENERATIONS.WIFI_1)).toBe('wifi-1.svg');
-        expect(getGenerationIconFilename(WIFI_GENERATIONS.WIFI_2)).toBe('wifi-2.svg');
-        expect(getGenerationIconFilename(WIFI_GENERATIONS.WIFI_3)).toBe('wifi-3.svg');
+        assert.strictEqual(getGenerationIconFilename(WIFI_GENERATIONS.WIFI_1), 'wifi-1.svg');
+        assert.strictEqual(getGenerationIconFilename(WIFI_GENERATIONS.WIFI_2), 'wifi-2.svg');
+        assert.strictEqual(getGenerationIconFilename(WIFI_GENERATIONS.WIFI_3), 'wifi-3.svg');
     });
 
     it('should return null for UNKNOWN', () => {
-        expect(getGenerationIconFilename(WIFI_GENERATIONS.UNKNOWN)).toBeNull();
+        assert.strictEqual(getGenerationIconFilename(WIFI_GENERATIONS.UNKNOWN), null);
     });
 });
 
 describe('IEEE_STANDARDS', () => {
     it('should map all generations to their IEEE standards', () => {
-        expect(IEEE_STANDARDS[WIFI_GENERATIONS.WIFI_1]).toBe('802.11b');
-        expect(IEEE_STANDARDS[WIFI_GENERATIONS.WIFI_2]).toBe('802.11a');
-        expect(IEEE_STANDARDS[WIFI_GENERATIONS.WIFI_3]).toBe('802.11g');
-        expect(IEEE_STANDARDS[WIFI_GENERATIONS.WIFI_4]).toBe('802.11n');
-        expect(IEEE_STANDARDS[WIFI_GENERATIONS.WIFI_5]).toBe('802.11ac');
-        expect(IEEE_STANDARDS[WIFI_GENERATIONS.WIFI_6]).toBe('802.11ax');
-        expect(IEEE_STANDARDS[WIFI_GENERATIONS.WIFI_7]).toBe('802.11be');
-        expect(IEEE_STANDARDS[WIFI_GENERATIONS.UNKNOWN]).toBe('Unknown');
+        assert.strictEqual(IEEE_STANDARDS[WIFI_GENERATIONS.WIFI_1], '802.11b');
+        assert.strictEqual(IEEE_STANDARDS[WIFI_GENERATIONS.WIFI_2], '802.11a');
+        assert.strictEqual(IEEE_STANDARDS[WIFI_GENERATIONS.WIFI_3], '802.11g');
+        assert.strictEqual(IEEE_STANDARDS[WIFI_GENERATIONS.WIFI_4], '802.11n');
+        assert.strictEqual(IEEE_STANDARDS[WIFI_GENERATIONS.WIFI_5], '802.11ac');
+        assert.strictEqual(IEEE_STANDARDS[WIFI_GENERATIONS.WIFI_6], '802.11ax');
+        assert.strictEqual(IEEE_STANDARDS[WIFI_GENERATIONS.WIFI_7], '802.11be');
+        assert.strictEqual(IEEE_STANDARDS[WIFI_GENERATIONS.UNKNOWN], 'Unknown');
     });
 });
 
 describe('GENERATION_CSS_CLASSES', () => {
     it('should map all generations to CSS classes', () => {
-        expect(GENERATION_CSS_CLASSES[WIFI_GENERATIONS.WIFI_1]).toBe('wifi-gen-1');
-        expect(GENERATION_CSS_CLASSES[WIFI_GENERATIONS.WIFI_2]).toBe('wifi-gen-2');
-        expect(GENERATION_CSS_CLASSES[WIFI_GENERATIONS.WIFI_3]).toBe('wifi-gen-3');
-        expect(GENERATION_CSS_CLASSES[WIFI_GENERATIONS.WIFI_4]).toBe('wifi-gen-4');
-        expect(GENERATION_CSS_CLASSES[WIFI_GENERATIONS.WIFI_5]).toBe('wifi-gen-5');
-        expect(GENERATION_CSS_CLASSES[WIFI_GENERATIONS.WIFI_6]).toBe('wifi-gen-6');
-        expect(GENERATION_CSS_CLASSES[WIFI_GENERATIONS.WIFI_7]).toBe('wifi-gen-7');
-        expect(GENERATION_CSS_CLASSES[WIFI_GENERATIONS.UNKNOWN]).toBe('wifi-disconnected');
+        assert.strictEqual(GENERATION_CSS_CLASSES[WIFI_GENERATIONS.WIFI_1], 'wifi-gen-1');
+        assert.strictEqual(GENERATION_CSS_CLASSES[WIFI_GENERATIONS.WIFI_2], 'wifi-gen-2');
+        assert.strictEqual(GENERATION_CSS_CLASSES[WIFI_GENERATIONS.WIFI_3], 'wifi-gen-3');
+        assert.strictEqual(GENERATION_CSS_CLASSES[WIFI_GENERATIONS.WIFI_4], 'wifi-gen-4');
+        assert.strictEqual(GENERATION_CSS_CLASSES[WIFI_GENERATIONS.WIFI_5], 'wifi-gen-5');
+        assert.strictEqual(GENERATION_CSS_CLASSES[WIFI_GENERATIONS.WIFI_6], 'wifi-gen-6');
+        assert.strictEqual(GENERATION_CSS_CLASSES[WIFI_GENERATIONS.WIFI_7], 'wifi-gen-7');
+        assert.strictEqual(GENERATION_CSS_CLASSES[WIFI_GENERATIONS.UNKNOWN], 'wifi-disconnected');
     });
 
     it('should use template literal type pattern', () => {
         const classes = Object.values(GENERATION_CSS_CLASSES);
-        expect(classes).toContain('wifi-gen-1');
-        expect(classes).toContain('wifi-gen-2');
-        expect(classes).toContain('wifi-gen-3');
-        expect(classes).toContain('wifi-gen-4');
-        expect(classes).toContain('wifi-gen-5');
-        expect(classes).toContain('wifi-gen-6');
-        expect(classes).toContain('wifi-gen-7');
-        expect(classes).toContain('wifi-disconnected');
+        assert.ok(classes.includes('wifi-gen-1'));
+        assert.ok(classes.includes('wifi-gen-2'));
+        assert.ok(classes.includes('wifi-gen-3'));
+        assert.ok(classes.includes('wifi-gen-4'));
+        assert.ok(classes.includes('wifi-gen-5'));
+        assert.ok(classes.includes('wifi-gen-6'));
+        assert.ok(classes.includes('wifi-gen-7'));
+        assert.ok(classes.includes('wifi-disconnected'));
     });
 });
 
 describe('parseIwScanDump', () => {
     it('should return an empty map for empty input', () => {
         const result = parseIwScanDump('');
-        expect(result.size).toBe(0);
+        assert.strictEqual(result.size, 0);
     });
 
     it('should detect WiFi 6 via HE capabilities', () => {
@@ -462,8 +476,8 @@ describe('parseIwScanDump', () => {
 
         const result = parseIwScanDump(output);
 
-        expect(result.size).toBe(1);
-        expect(result.get('ae:8b:a9:51:30:23')).toBe(WIFI_GENERATIONS.WIFI_6);
+        assert.strictEqual(result.size, 1);
+        assert.strictEqual(result.get('ae:8b:a9:51:30:23'), WIFI_GENERATIONS.WIFI_6);
     });
 
     it('should detect WiFi 7 via EHT capabilities', () => {
@@ -482,8 +496,8 @@ describe('parseIwScanDump', () => {
 
         const result = parseIwScanDump(output);
 
-        expect(result.size).toBe(1);
-        expect(result.get('11:22:33:44:55:66')).toBe(WIFI_GENERATIONS.WIFI_7);
+        assert.strictEqual(result.size, 1);
+        assert.strictEqual(result.get('11:22:33:44:55:66'), WIFI_GENERATIONS.WIFI_7);
     });
 
     it('should detect WiFi 5 via VHT capabilities', () => {
@@ -502,8 +516,8 @@ describe('parseIwScanDump', () => {
 
         const result = parseIwScanDump(output);
 
-        expect(result.size).toBe(1);
-        expect(result.get('aa:bb:cc:dd:ee:ff')).toBe(WIFI_GENERATIONS.WIFI_5);
+        assert.strictEqual(result.size, 1);
+        assert.strictEqual(result.get('aa:bb:cc:dd:ee:ff'), WIFI_GENERATIONS.WIFI_5);
     });
 
     it('should detect WiFi 4 via HT capabilities only', () => {
@@ -518,8 +532,8 @@ describe('parseIwScanDump', () => {
 
         const result = parseIwScanDump(output);
 
-        expect(result.size).toBe(1);
-        expect(result.get('00:11:22:33:44:55')).toBe(WIFI_GENERATIONS.WIFI_4);
+        assert.strictEqual(result.size, 1);
+        assert.strictEqual(result.get('00:11:22:33:44:55'), WIFI_GENERATIONS.WIFI_4);
     });
 
     it('should return UNKNOWN for BSS without any capabilities', () => {
@@ -530,8 +544,8 @@ describe('parseIwScanDump', () => {
 
         const result = parseIwScanDump(output);
 
-        expect(result.size).toBe(1);
-        expect(result.get('ff:ee:dd:cc:bb:aa')).toBe(WIFI_GENERATIONS.UNKNOWN);
+        assert.strictEqual(result.size, 1);
+        assert.strictEqual(result.get('ff:ee:dd:cc:bb:aa'), WIFI_GENERATIONS.UNKNOWN);
     });
 
     it('should parse multiple BSS blocks', () => {
@@ -555,10 +569,10 @@ BSS aa:bb:cc:dd:ee:03(on wlan0)
 
         const result = parseIwScanDump(output);
 
-        expect(result.size).toBe(3);
-        expect(result.get('aa:bb:cc:dd:ee:01')).toBe(WIFI_GENERATIONS.WIFI_6);
-        expect(result.get('aa:bb:cc:dd:ee:02')).toBe(WIFI_GENERATIONS.WIFI_4);
-        expect(result.get('aa:bb:cc:dd:ee:03')).toBe(WIFI_GENERATIONS.UNKNOWN);
+        assert.strictEqual(result.size, 3);
+        assert.strictEqual(result.get('aa:bb:cc:dd:ee:01'), WIFI_GENERATIONS.WIFI_6);
+        assert.strictEqual(result.get('aa:bb:cc:dd:ee:02'), WIFI_GENERATIONS.WIFI_4);
+        assert.strictEqual(result.get('aa:bb:cc:dd:ee:03'), WIFI_GENERATIONS.UNKNOWN);
     });
 
     it('should normalize BSSID to lowercase', () => {
@@ -570,7 +584,7 @@ BSS aa:bb:cc:dd:ee:03(on wlan0)
 
         const result = parseIwScanDump(output);
 
-        expect(result.get('aa:bb:cc:dd:ee:ff')).toBe(WIFI_GENERATIONS.WIFI_6);
+        assert.strictEqual(result.get('aa:bb:cc:dd:ee:ff'), WIFI_GENERATIONS.WIFI_6);
     });
 
     it('should pick the highest generation when multiple capabilities present', () => {
@@ -588,7 +602,7 @@ BSS aa:bb:cc:dd:ee:03(on wlan0)
 
         const result = parseIwScanDump(output);
 
-        expect(result.get('aa:bb:cc:dd:ee:ff')).toBe(WIFI_GENERATIONS.WIFI_6);
+        assert.strictEqual(result.get('aa:bb:cc:dd:ee:ff'), WIFI_GENERATIONS.WIFI_6);
     });
 
     it('should detect WiFi 5 via VHT operation without VHT capabilities', () => {
@@ -602,7 +616,7 @@ BSS aa:bb:cc:dd:ee:03(on wlan0)
 
         const result = parseIwScanDump(output);
 
-        expect(result.get('aa:bb:cc:dd:ee:ff')).toBe(WIFI_GENERATIONS.WIFI_5);
+        assert.strictEqual(result.get('aa:bb:cc:dd:ee:ff'), WIFI_GENERATIONS.WIFI_5);
     });
 
     it('should detect WiFi 4 via HT operation without HT capabilities', () => {
@@ -614,90 +628,90 @@ BSS aa:bb:cc:dd:ee:03(on wlan0)
 
         const result = parseIwScanDump(output);
 
-        expect(result.get('aa:bb:cc:dd:ee:ff')).toBe(WIFI_GENERATIONS.WIFI_4);
+        assert.strictEqual(result.get('aa:bb:cc:dd:ee:ff'), WIFI_GENERATIONS.WIFI_4);
     });
 });
 
 describe('getSignalQualityFromPercent', () => {
     it('should return Poor for 0%', () => {
-        expect(getSignalQualityFromPercent(asSignalPercent(0))).toBe('Poor');
+        assert.strictEqual(getSignalQualityFromPercent(asSignalPercent(0)), 'Poor');
     });
 
     it('should return Poor for 19%', () => {
-        expect(getSignalQualityFromPercent(asSignalPercent(19))).toBe('Poor');
+        assert.strictEqual(getSignalQualityFromPercent(asSignalPercent(19)), 'Poor');
     });
 
     it('should return Weak for 20%', () => {
-        expect(getSignalQualityFromPercent(asSignalPercent(20))).toBe('Weak');
+        assert.strictEqual(getSignalQualityFromPercent(asSignalPercent(20)), 'Weak');
     });
 
     it('should return Fair for 40%', () => {
-        expect(getSignalQualityFromPercent(asSignalPercent(40))).toBe('Fair');
+        assert.strictEqual(getSignalQualityFromPercent(asSignalPercent(40)), 'Fair');
     });
 
     it('should return Fair for 59%', () => {
-        expect(getSignalQualityFromPercent(asSignalPercent(59))).toBe('Fair');
+        assert.strictEqual(getSignalQualityFromPercent(asSignalPercent(59)), 'Fair');
     });
 
     it('should return Good for 60%', () => {
-        expect(getSignalQualityFromPercent(asSignalPercent(60))).toBe('Good');
+        assert.strictEqual(getSignalQualityFromPercent(asSignalPercent(60)), 'Good');
     });
 
     it('should return Excellent for 80%', () => {
-        expect(getSignalQualityFromPercent(asSignalPercent(80))).toBe('Excellent');
+        assert.strictEqual(getSignalQualityFromPercent(asSignalPercent(80)), 'Excellent');
     });
 
     it('should return Excellent for 100%', () => {
-        expect(getSignalQualityFromPercent(asSignalPercent(100))).toBe('Excellent');
+        assert.strictEqual(getSignalQualityFromPercent(asSignalPercent(100)), 'Excellent');
     });
 });
 
 describe('getSpeedQuality', () => {
     it('should return Poor for 0 Mbit/s', () => {
-        expect(getSpeedQuality(asBitrateMbps(0))).toBe('Poor');
+        assert.strictEqual(getSpeedQuality(asBitrateMbps(0)), 'Poor');
     });
 
     it('should return Poor for 19 Mbit/s', () => {
-        expect(getSpeedQuality(asBitrateMbps(19))).toBe('Poor');
+        assert.strictEqual(getSpeedQuality(asBitrateMbps(19)), 'Poor');
     });
 
     it('should return Weak for 20 Mbit/s', () => {
-        expect(getSpeedQuality(asBitrateMbps(20))).toBe('Weak');
+        assert.strictEqual(getSpeedQuality(asBitrateMbps(20)), 'Weak');
     });
 
     it('should return Weak for 49 Mbit/s', () => {
-        expect(getSpeedQuality(asBitrateMbps(49))).toBe('Weak');
+        assert.strictEqual(getSpeedQuality(asBitrateMbps(49)), 'Weak');
     });
 
     it('should return OK for 50 Mbit/s', () => {
-        expect(getSpeedQuality(asBitrateMbps(50))).toBe('OK');
+        assert.strictEqual(getSpeedQuality(asBitrateMbps(50)), 'OK');
     });
 
     it('should return OK for 99 Mbit/s', () => {
-        expect(getSpeedQuality(asBitrateMbps(99))).toBe('OK');
+        assert.strictEqual(getSpeedQuality(asBitrateMbps(99)), 'OK');
     });
 
     it('should return Good for 100 Mbit/s', () => {
-        expect(getSpeedQuality(asBitrateMbps(100))).toBe('Good');
+        assert.strictEqual(getSpeedQuality(asBitrateMbps(100)), 'Good');
     });
 
     it('should return Good for 299 Mbit/s', () => {
-        expect(getSpeedQuality(asBitrateMbps(299))).toBe('Good');
+        assert.strictEqual(getSpeedQuality(asBitrateMbps(299)), 'Good');
     });
 
     it('should return VeryGood for 300 Mbit/s', () => {
-        expect(getSpeedQuality(asBitrateMbps(300))).toBe('VeryGood');
+        assert.strictEqual(getSpeedQuality(asBitrateMbps(300)), 'VeryGood');
     });
 
     it('should return VeryGood for 999 Mbit/s', () => {
-        expect(getSpeedQuality(asBitrateMbps(999))).toBe('VeryGood');
+        assert.strictEqual(getSpeedQuality(asBitrateMbps(999)), 'VeryGood');
     });
 
     it('should return Excellent for 1000 Mbit/s', () => {
-        expect(getSpeedQuality(asBitrateMbps(1000))).toBe('Excellent');
+        assert.strictEqual(getSpeedQuality(asBitrateMbps(1000)), 'Excellent');
     });
 
     it('should return Excellent for 2400 Mbit/s', () => {
-        expect(getSpeedQuality(asBitrateMbps(2400))).toBe('Excellent');
+        assert.strictEqual(getSpeedQuality(asBitrateMbps(2400)), 'Excellent');
     });
 });

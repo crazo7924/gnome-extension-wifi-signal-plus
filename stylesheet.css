@@ -10,6 +10,9 @@
 }
 
 /* Generation colors */
+.wifi-gen-1,
+.wifi-gen-2,
+.wifi-gen-3,
 .wifi-gen-4 {
     color: #888888;
 }
@@ -34,30 +37,6 @@
 .wifi-signal-plus-popup {
     padding: 12px;
     min-width: 320px;
-}
-
-.wifi-popup-section {
-    padding: 8px 0;
-}
-
-.wifi-popup-section:not(:last-child) {
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.wifi-popup-header {
-    font-size: 1.1em;
-    font-weight: bold;
-    margin-bottom: 4px;
-}
-
-.wifi-popup-ssid {
-    font-size: 1.2em;
-    font-weight: bold;
-}
-
-.wifi-popup-generation {
-    font-size: 0.9em;
-    opacity: 0.8;
 }
 
 .wifi-popup-item {
@@ -120,27 +99,6 @@
     height: 4px;
     border-radius: 2px;
     background-color: #3584e4;
-}
-
-/* Signal strength indicator */
-.wifi-signal-excellent {
-    color: #33d17a;
-}
-
-.wifi-signal-good {
-    color: #8ff0a4;
-}
-
-.wifi-signal-fair {
-    color: #f6d32d;
-}
-
-.wifi-signal-weak {
-    color: #ff7800;
-}
-
-.wifi-signal-poor {
-    color: #e01b24;
 }
 
 /* Nearby networks - Card header */

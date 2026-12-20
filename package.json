@@ -1,38 +1,46 @@
 {
   "name": "wifi-signal-plus",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "GNOME Shell extension displaying WiFi generation (4/5/6/7) with detailed info",
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && eslint --config eslint.dist.config.js --fix dist/ && npm run copy-assets",
+    "build": "npm run clean && tsc -p tsconfig.build.json && eslint --config eslint.dist.config.js --fix dist/ && npm run copy-assets",
     "copy-assets": "cp metadata.json stylesheet.css dist/ && cp -r src/icons dist/",
     "install-extension": "npm run build && rm -rf ~/.local/share/gnome-shell/extensions/wifi-signal-plus@jalil.arfaoui.net && cp -r dist ~/.local/share/gnome-shell/extensions/wifi-signal-plus@jalil.arfaoui.net",
     "nested": "npm run install-extension && MUTTER_DEBUG_DUMMY_MODE_SPECS=1920x1080 dbus-run-session gnome-shell --devkit --wayland",
     "nested:safe": "npm run build && rm -rf /tmp/wifi-signal-plus-test && mkdir -p /tmp/wifi-signal-plus-test/gnome-shell/extensions && cp -r dist /tmp/wifi-signal-plus-test/gnome-shell/extensions/wifi-signal-plus@jalil.arfaoui.net && XDG_DATA_HOME=/tmp/wifi-signal-plus-test MUTTER_DEBUG_DUMMY_MODE_SPECS=1920x1080 dbus-run-session -- gnome-shell --devkit --wayland",
     "reload": "npm run install-extension && gnome-extensions disable wifi-signal-plus@jalil.arfaoui.net 2>/dev/null; gnome-extensions enable wifi-signal-plus@jalil.arfaoui.net",
     "watch": "tsc --watch",
-    "pack": "npm run build && cd dist && gnome-extensions pack --extra-source=icons --extra-source=wifiInfo.js --extra-source=wifiGeneration.js --extra-source=types.js --force --out-dir=..",
+    "pack": "npm run build && cd dist && gnome-extensions pack --extra-source=icons --extra-source=wifiInfo.js --extra-source=wifiGeneration.js --extra-source=wifiMetrics.js --extra-source=types.js --force --out-dir=..",
     "clean": "rm -rf dist",
     "lint": "eslint src/",
     "lint:fix": "eslint src/ --fix",
     "format": "prettier --write \"src/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\"",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test": "rm -rf /tmp/wifi-signal-plus-test-out && tsc --ignoreConfig --outDir /tmp/wifi-signal-plus-test-out --module ES2022 --moduleResolution bundler --target ES2022 --types node --strict --skipLibCheck src/wifiGeneration.test.ts src/wifiMetrics.test.ts && node --test /tmp/wifi-signal-plus-test-out/*.test.js",
+    "test:watch": "rm -rf /tmp/wifi-signal-plus-test-out && tsc --ignoreConfig --outDir /tmp/wifi-signal-plus-test-out --module ES2022 --moduleResolution bundler --target ES2022 --types node --strict --skipLibCheck src/wifiGeneration.test.ts src/wifiMetrics.test.ts && node --test --watch /tmp/wifi-signal-plus-test-out/*.test.js",
+    "test:coverage": "rm -rf /tmp/wifi-signal-plus-test-out && tsc --ignoreConfig --outDir /tmp/wifi-signal-plus-test-out --module ES2022 --moduleResolution bundler --target ES2022 --types node --strict --skipLibCheck src/wifiGeneration.test.ts src/wifiMetrics.test.ts && node --test --experimental-test-coverage /tmp/wifi-signal-plus-test-out/*.test.js"
   },
   "devDependencies": {
     "@eslint/js": "^9.19.0",
-    "@girs/gio-2.0": "2.86.0-4.0.0-beta.38",
-    "@girs/gjs": "4.0.0-beta.38",
-    "@girs/glib-2.0": "2.86.0-4.0.0-beta.38",
+    "@girs/gio-2.0": "2.88.0-4.0.0-rc.17",
+    "@girs/gjs": "4.0.0-rc.17",
+    "@girs/glib-2.0": "2.88.0-4.0.0-rc.17",
     "@girs/gnome-shell": "^49.1.0",
-    "@girs/nm-1.0": "1.49.4-4.0.0-beta.38",
+    "@girs/gobject-2.0": "2.88.0-4.0.0-rc.17",
+    "@girs/nm-1.0": "1.56.0-4.0.0-rc.17",
     "@stylistic/eslint-plugin": "^5.8.0",
-    "eslint": "^9.19.0",
+    "@types/node": "^24.0.0",
+    "eslint": "^10.17.0",
     "prettier": "^3.4.2",
-    "typescript": "^5.7.3",
-    "typescript-eslint": "^8.22.0",
-    "vitest": "^3.0.4"
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.22.0"
+  },
+  "overrides": {
+    "@girs/gio-2.0": "2.88.0-4.0.0-rc.17",
+    "@girs/gjs": "4.0.0-rc.17",
+    "@girs/glib-2.0": "2.88.0-4.0.0-rc.17",
+    "@girs/gobject-2.0": "2.88.0-4.0.0-rc.17",
+    "@girs/nm-1.0": "1.56.0-4.0.0-rc.17"
   }
 }

@@ -45,14 +45,11 @@ export const IEEE_STANDARDS = {
 
 export type IeeeStandard = (typeof IEEE_STANDARDS)[WifiGeneration];
 
-export const FREQUENCY_BANDS = ['2.4 GHz', '5 GHz', '6 GHz', 'Unknown'] as const;
-export type FrequencyBand = (typeof FREQUENCY_BANDS)[number];
+export type FrequencyBand = '2.4 GHz' | '5 GHz' | '6 GHz' | 'Unknown';
 
-export const SIGNAL_QUALITIES = ['Excellent', 'Good', 'Fair', 'Weak', 'Poor', 'Unknown'] as const;
-export type SignalQuality = (typeof SIGNAL_QUALITIES)[number];
+export type SignalQuality = 'Excellent' | 'Good' | 'Fair' | 'Weak' | 'Poor' | 'Unknown';
 
-export const SPEED_QUALITIES = ['Excellent', 'VeryGood', 'Good', 'OK', 'Weak', 'Poor'] as const;
-export type SpeedQuality = (typeof SPEED_QUALITIES)[number];
+export type SpeedQuality = 'Excellent' | 'VeryGood' | 'Good' | 'OK' | 'Weak' | 'Poor';
 
 export const SIGNAL_THRESHOLDS = {
     Excellent: -50,
@@ -61,20 +58,10 @@ export const SIGNAL_THRESHOLDS = {
     Weak: -80,
 } as const satisfies Record<Exclude<SignalQuality, 'Poor' | 'Unknown'>, number>;
 
-export const SECURITY_PROTOCOLS = [
-    'WPA3',
-    'WPA2-Enterprise',
-    'WPA2',
-    'WPA-Enterprise',
-    'WPA',
-    'Open',
-    'Unknown',
-] as const;
-
-export type SecurityProtocol = (typeof SECURITY_PROTOCOLS)[number];
+export type SecurityProtocol =
+    'WPA3' | 'WPA2-Enterprise' | 'WPA2' | 'WPA-Enterprise' | 'WPA' | 'WEP' | 'Open' | 'Unknown';
 
 export type GenerationCssClass = `wifi-gen-${1 | 2 | 3 | 4 | 5 | 6 | 7}` | 'wifi-disconnected';
-export type SignalCssClass = `wifi-signal-${Lowercase<Exclude<SignalQuality, 'Unknown'>>}` | '';
 
 export const GENERATION_CSS_CLASSES = {
     [WIFI_GENERATIONS.WIFI_1]: 'wifi-gen-1',
@@ -171,7 +158,6 @@ export const asChannelWidthMHz = (value: number): ChannelWidthMHz => value as Ch
 export const asChannelNumber = (value: number): ChannelNumber => value as ChannelNumber;
 export const asMcsIndex = (value: number): McsIndex => value as McsIndex;
 export const asSpatialStreams = (value: number): SpatialStreams => value as SpatialStreams;
-export const asGuardIntervalUs = (value: number): GuardIntervalUs => value as GuardIntervalUs;
 
 const SIGNAL_PERCENT_THRESHOLDS = {
     Excellent: 80,

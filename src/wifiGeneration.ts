@@ -12,8 +12,6 @@ import {
     type GuardIntervalUs,
     type ChannelWidthMHz,
     type BitrateMbps,
-    type SignalDbm,
-    type FrequencyMHz,
     WIFI_GENERATIONS,
     IEEE_STANDARDS,
     GENERATION_CSS_CLASSES,
@@ -48,20 +46,8 @@ interface BitrateParseResult {
     readonly channelWidth: ChannelWidthMHz | null;
 }
 
-interface MutableParseResult {
-    generation: WifiGeneration;
-    standard: (typeof IEEE_STANDARDS)[WifiGeneration] | null;
-    mcs: McsIndex | null;
-    nss: SpatialStreams | null;
-    guardInterval: GuardIntervalUs | null;
-    channelWidth: ChannelWidthMHz | null;
-    txBitrate: BitrateMbps | null;
-    rxBitrate: BitrateMbps | null;
-    signal: SignalDbm | null;
-    frequency: FrequencyMHz | null;
-    ssid: string | null;
-    bssid: string | null;
-}
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+type MutableParseResult = Mutable<IwLinkInfo>;
 
 interface GenerationDetectionResult {
     readonly generation: WifiGeneration;
@@ -71,36 +57,24 @@ interface GenerationDetectionResult {
 }
 
 export function parseIwLinkOutput(iwOutput: string): IwLinkInfo {
-    if (!iwOutput || iwOutput.includes('Not connected')) {
+    if (!iwOutput || iwOutput.trimStart().startsWith('Not connected')) {
         return createEmptyIwLinkInfo();
     }
 
-    const result = createMutableResult();
+    const result: MutableParseResult = { ...createEmptyIwLinkInfo() };
 
-    for (const line of iwOutput.split('\n')) {
-        parseLine(line.trim(), result);
+    for (const rawLine of iwOutput.split('\n')) {
+        const line = rawLine.trim();
+        parseConnectionInfo(line, result);
+        parseBitrateLines(line, result);
     }
 
     detectLegacyGeneration(result);
 
-    return freezeResult(result);
-}
-
-function createMutableResult(): MutableParseResult {
-    return {
-        generation: WIFI_GENERATIONS.UNKNOWN,
-        standard: null,
-        mcs: null,
-        nss: null,
-        guardInterval: null,
-        channelWidth: null,
-        txBitrate: null,
-        rxBitrate: null,
-        signal: null,
-        frequency: null,
-        ssid: null,
-        bssid: null,
-    };
+    if (isKnownGeneration(result.generation)) {
+        result.standard = IEEE_STANDARDS[result.generation];
+    }
+    return Object.freeze(result);
 }
 
 const WIFI_1_MAX_BITRATE = 11;
@@ -123,18 +97,6 @@ function detectLegacyGeneration(result: MutableParseResult): void {
 
     result.generation =
         maxBitrate <= WIFI_1_MAX_BITRATE ? WIFI_GENERATIONS.WIFI_1 : WIFI_GENERATIONS.WIFI_3;
-}
-
-function freezeResult(result: MutableParseResult): IwLinkInfo {
-    if (isKnownGeneration(result.generation)) {
-        result.standard = IEEE_STANDARDS[result.generation];
-    }
-    return Object.freeze(result) as IwLinkInfo;
-}
-
-function parseLine(line: string, result: MutableParseResult): void {
-    parseConnectionInfo(line, result);
-    parseBitrateLines(line, result);
 }
 
 function parseConnectionInfo(line: string, result: MutableParseResult): void {
@@ -168,34 +130,26 @@ function parseConnectionInfo(line: string, result: MutableParseResult): void {
 }
 
 function parseBitrateLines(line: string, result: MutableParseResult): void {
-    if (line.startsWith('tx bitrate:')) {
-        const bitrateInfo = parseBitrateLine(line);
-        result.txBitrate = bitrateInfo.bitrate;
-        applyBitrateInfoIfDetected(bitrateInfo, result);
-        return;
+    const isTx = line.startsWith('tx bitrate:');
+    if (!isTx && !line.startsWith('rx bitrate:')) return;
+
+    const info = parseBitrateLine(line);
+    if (isTx) {
+        result.txBitrate = info.bitrate;
+    } else {
+        result.rxBitrate = info.bitrate;
     }
 
-    if (line.startsWith('rx bitrate:')) {
-        const bitrateInfo = parseBitrateLine(line);
-        result.rxBitrate = bitrateInfo.bitrate;
-        if (result.generation === WIFI_GENERATIONS.UNKNOWN) {
-            applyBitrateInfoIfDetected(bitrateInfo, result);
-        }
+    if (
+        info.generation !== WIFI_GENERATIONS.UNKNOWN &&
+        (isTx || result.generation === WIFI_GENERATIONS.UNKNOWN)
+    ) {
+        result.generation = info.generation;
+        result.mcs = info.mcs;
+        result.nss = info.nss;
+        result.guardInterval = info.guardInterval;
+        result.channelWidth = info.channelWidth;
     }
-}
-
-function applyBitrateInfoIfDetected(
-    bitrateInfo: BitrateParseResult,
-    result: MutableParseResult
-): void {
-    if (bitrateInfo.generation === WIFI_GENERATIONS.UNKNOWN) {
-        return;
-    }
-    result.generation = bitrateInfo.generation;
-    result.mcs = bitrateInfo.mcs;
-    result.nss = bitrateInfo.nss;
-    result.guardInterval = bitrateInfo.guardInterval;
-    result.channelWidth = bitrateInfo.channelWidth;
 }
 
 function parseBitrateLine(line: string): BitrateParseResult {
@@ -220,74 +174,67 @@ function parseNumericValue(line: string, pattern: RegExp): number | null {
     return Number.isNaN(value) ? null : value;
 }
 
-function detectWifiGeneration(line: string): GenerationDetectionResult {
-    return (
-        tryParseEHT(line) ??
-        tryParseHE(line) ??
-        tryParseVHT(line) ??
-        tryParseHT(line) ?? {
-            generation: WIFI_GENERATIONS.UNKNOWN,
-            mcs: null,
-            nss: null,
-            guardInterval: null,
-        }
-    );
-}
-
-function tryParseEHT(line: string): GenerationDetectionResult | null {
-    if (!line.includes('EHT-MCS')) return null;
-
-    return {
+const MCS_PARSERS: readonly {
+    marker: string;
+    generation: WifiGeneration;
+    mcsPattern: RegExp;
+    nssPattern?: RegExp;
+    giPrefix?: string;
+}[] = [
+    {
+        marker: 'EHT-MCS',
         generation: WIFI_GENERATIONS.WIFI_7,
-        mcs: parseMcs(line, /EHT-MCS\s+(\d+)/),
-        nss: parseNss(line, /EHT-NSS\s+(\d+)/),
-        guardInterval: parseHeGuardInterval(line, 'EHT-GI'),
-    };
-}
-
-function tryParseHE(line: string): GenerationDetectionResult | null {
-    if (!line.includes('HE-MCS')) return null;
-
-    return {
+        mcsPattern: /EHT-MCS\s+(\d+)/,
+        nssPattern: /EHT-NSS\s+(\d+)/,
+        giPrefix: 'EHT-GI',
+    },
+    {
+        marker: 'HE-MCS',
         generation: WIFI_GENERATIONS.WIFI_6,
-        mcs: parseMcs(line, /HE-MCS\s+(\d+)/),
-        nss: parseNss(line, /HE-NSS\s+(\d+)/),
-        guardInterval: parseHeGuardInterval(line, 'HE-GI'),
-    };
-}
-
-function tryParseVHT(line: string): GenerationDetectionResult | null {
-    if (!line.includes('VHT-MCS')) return null;
-
-    return {
+        mcsPattern: /HE-MCS\s+(\d+)/,
+        nssPattern: /HE-NSS\s+(\d+)/,
+        giPrefix: 'HE-GI',
+    },
+    {
+        marker: 'VHT-MCS',
         generation: WIFI_GENERATIONS.WIFI_5,
-        mcs: parseMcs(line, /VHT-MCS\s+(\d+)/),
-        nss: parseNss(line, /VHT-NSS\s+(\d+)/),
-        guardInterval: line.includes('short GI') ? GUARD_INTERVALS.SHORT : GUARD_INTERVALS.NORMAL,
-    };
-}
+        mcsPattern: /VHT-MCS\s+(\d+)/,
+        nssPattern: /VHT-NSS\s+(\d+)/,
+    },
+];
 
-function tryParseHT(line: string): GenerationDetectionResult | null {
-    if (!line.match(/\bMCS\s+\d+/) || line.includes('-MCS')) return null;
+function detectWifiGeneration(line: string): GenerationDetectionResult {
+    for (const spec of MCS_PARSERS) {
+        if (!line.includes(spec.marker)) continue;
 
-    const mcs = parseMcs(line, /\bMCS\s+(\d+)/);
+        const mcs = parseNumericValue(line, spec.mcsPattern);
+        const nss = spec.nssPattern ? parseNumericValue(line, spec.nssPattern) : null;
+        return {
+            generation: spec.generation,
+            mcs: mcs !== null ? asMcsIndex(mcs) : null,
+            nss: nss !== null ? asSpatialStreams(nss) : null,
+            guardInterval: spec.giPrefix
+                ? parseHeGuardInterval(line, spec.giPrefix)
+                : line.includes('short GI')
+                  ? GUARD_INTERVALS.SHORT
+                  : GUARD_INTERVALS.NORMAL,
+        };
+    }
 
-    return {
-        generation: WIFI_GENERATIONS.WIFI_4,
-        mcs,
-        nss: mcs !== null ? asSpatialStreams(Math.floor(mcs / 8) + 1) : null,
-        guardInterval: line.includes('short GI') ? GUARD_INTERVALS.SHORT : GUARD_INTERVALS.NORMAL,
-    };
-}
+    if (/\bMCS\s+\d+/.test(line) && !line.includes('-MCS')) {
+        const rawMcs = parseNumericValue(line, /\bMCS\s+(\d+)/);
+        const mcs = rawMcs !== null ? asMcsIndex(rawMcs) : null;
+        return {
+            generation: WIFI_GENERATIONS.WIFI_4,
+            mcs,
+            nss: mcs !== null ? asSpatialStreams(Math.floor(mcs / 8) + 1) : null,
+            guardInterval: line.includes('short GI')
+                ? GUARD_INTERVALS.SHORT
+                : GUARD_INTERVALS.NORMAL,
+        };
+    }
 
-function parseMcs(line: string, pattern: RegExp): McsIndex | null {
-    const value = parseNumericValue(line, pattern);
-    return value !== null ? asMcsIndex(value) : null;
-}
-
-function parseNss(line: string, pattern: RegExp): SpatialStreams | null {
-    const value = parseNumericValue(line, pattern);
-    return value !== null ? asSpatialStreams(value) : null;
+    return { generation: WIFI_GENERATIONS.UNKNOWN, mcs: null, nss: null, guardInterval: null };
 }
 
 function parseHeGuardInterval(line: string, prefix: string): GuardIntervalUs {
@@ -320,8 +267,10 @@ export function parseIwScanDump(output: string): Map<string, WifiGeneration> {
 function detectScanGeneration(block: string): WifiGeneration {
     if (block.includes('EHT capabilities')) return WIFI_GENERATIONS.WIFI_7;
     if (block.includes('HE capabilities')) return WIFI_GENERATIONS.WIFI_6;
-    if (block.includes('VHT capabilities') || block.includes('VHT operation')) return WIFI_GENERATIONS.WIFI_5;
-    if (block.includes('HT capabilities') || block.includes('HT operation')) return WIFI_GENERATIONS.WIFI_4;
+    if (block.includes('VHT capabilities') || block.includes('VHT operation'))
+        return WIFI_GENERATIONS.WIFI_5;
+    if (block.includes('HT capabilities') || block.includes('HT operation'))
+        return WIFI_GENERATIONS.WIFI_4;
     return WIFI_GENERATIONS.UNKNOWN;
 }
 

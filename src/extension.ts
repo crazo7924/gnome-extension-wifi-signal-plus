@@ -16,12 +16,20 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {
     WifiInfoService,
-    getSignalQuality,
     isConnected,
     type WifiConnectionInfo,
     type ConnectedInfo,
     type ScannedNetwork,
 } from './wifiInfo.js';
+import {
+    formatApDetails,
+    formatBitrate,
+    formatModulation,
+    getSignalQuality,
+    getSpeedPercent,
+    getWidthPercent,
+    hexToRgb,
+} from './wifiMetrics.js';
 import {
     GENERATION_CSS_CLASSES,
     getGenerationLabel,
@@ -32,7 +40,6 @@ import {
     getSignalQualityFromPercent,
     getSpeedQuality,
     type GenerationCssClass,
-    type ChannelWidthMHz,
     type SignalDbm,
     type SpeedQuality,
     type WifiGeneration,
@@ -41,21 +48,9 @@ import {
 const REFRESH_INTERVAL_SECONDS = 5;
 const BACKGROUND_SCAN_INTERVAL_SECONDS = 300;
 const PLACEHOLDER = '--' as const;
-// WiFi 7 theoretical max: 320 MHz, MCS 13 (4096-QAM 5/6), 4×4 MIMO, GI 0.8µs.
-// Speed bar uses logarithmic scale so real-world values fill the gauge meaningfully.
-const MAX_SPEED_MBPS = 5760;
-const MAX_CHANNEL_WIDTH_MHZ = 320;
 const MIN_SIGNAL_DBM = -90;
 const MAX_SIGNAL_DBM = -30;
 const SIGNAL_HISTORY_MAX = 60;
-
-const SIGNAL_QUALITY_COLORS: Readonly<Record<string, [number, number, number]>> = {
-    Excellent: [0.2, 0.82, 0.48],
-    Good: [0.56, 0.94, 0.64],
-    Fair: [0.96, 0.83, 0.18],
-    Weak: [1.0, 0.47, 0.0],
-    Poor: [0.88, 0.11, 0.14],
-};
 
 const SIGNAL_QUALITY_BAR_COLORS: Readonly<Record<string, string>> = {
     Excellent: '#33d17a',
@@ -74,35 +69,37 @@ const SPEED_QUALITY_COLORS: Readonly<Record<SpeedQuality, string>> = {
     Poor: '#e01b24',
 };
 
-type MenuItemId =
-    | 'bitrate'
-    | 'channelWidth'
-    | 'mcs'
-    | 'signal'
-    | 'security'
-    | 'bssid';
+type MenuItemId = 'bitrate' | 'channelWidth' | 'mcs' | 'signal' | 'security' | 'bssid';
 
-interface MenuItemConfig {
-    readonly id: MenuItemId;
-    readonly label: string;
+interface MenuSectionConfig {
+    readonly title: string;
+    readonly hasGraph?: boolean;
+    readonly items: readonly {
+        readonly id: MenuItemId;
+        readonly label: string;
+        readonly withBar?: boolean;
+    }[];
 }
 
-const MENU_STRUCTURE: readonly MenuItemConfig[][] = [
-    // Section: Performance
-    [
-        { id: 'bitrate', label: 'Speed' },
-        { id: 'channelWidth', label: 'Width' },
-        { id: 'mcs', label: 'Modulation' },
-    ],
-    // Section: Signal & Security
-    [
-        { id: 'signal', label: 'Signal' },
-        { id: 'security', label: 'Security' },
-        { id: 'bssid', label: 'BSSID' },
-    ],
-] as const;
-
-const ITEMS_WITH_BAR: ReadonlySet<MenuItemId> = new Set(['bitrate', 'channelWidth']);
+const MENU_SECTIONS: readonly MenuSectionConfig[] = [
+    {
+        title: 'Performance',
+        items: [
+            { id: 'bitrate', label: 'Speed', withBar: true },
+            { id: 'channelWidth', label: 'Width', withBar: true },
+            { id: 'mcs', label: 'Modulation' },
+        ],
+    },
+    {
+        title: 'Signal',
+        hasGraph: true,
+        items: [
+            { id: 'signal', label: 'Signal' },
+            { id: 'security', label: 'Security' },
+            { id: 'bssid', label: 'BSSID' },
+        ],
+    },
+];
 
 interface NearbyNetworkCard extends PopupMenu.PopupSubMenuMenuItem {
     _ssid: string;
@@ -119,7 +116,11 @@ export default class WifiSignalPlusExtension extends Extension {
     private readonly signalHistory: number[] = [];
     private readonly menuItems = new Map<
         MenuItemId,
-        { item: PopupMenu.PopupBaseMenuItem; label: St.Label; value: St.Label; barFill?: St.Widget }
+        {
+            value: St.Label;
+            barFill?: St.Widget;
+            barPercent?: number;
+        }
     >();
     private headerSsidLabel: St.Label | null = null;
     private headerGenerationLabel: St.Label | null = null;
@@ -128,11 +129,9 @@ export default class WifiSignalPlusExtension extends Extension {
     private accessPointsSeparator: PopupMenu.PopupSeparatorMenuItem | null = null;
     private accessPointsSection: PopupMenu.PopupMenuSection | null = null;
     private accessPointsItems: PopupMenu.PopupBaseMenuItem[] = [];
-    private accessPointsUpdatePending = false;
     private nearbySeparator: PopupMenu.PopupSeparatorMenuItem | null = null;
     private nearbySection: PopupMenu.PopupMenuSection | null = null;
     private nearbyItems: NearbyNetworkCard[] = [];
-    private nearbyUpdatePending = false;
     private currentConnectedSsid: string | undefined;
     private currentConnectedBssid: string | undefined;
     private isMenuOpen = false;
@@ -162,11 +161,12 @@ export default class WifiSignalPlusExtension extends Extension {
     }
 
     disable(): void {
-        this.stopBackgroundScanTimer();
-        this.stopRefreshTimer();
+        this.enableEpoch++;
+        this.backgroundScanTimeout = this.stopTimer(this.backgroundScanTimeout);
+        this.refreshTimeout = this.stopTimer(this.refreshTimeout);
         this.wifiService?.unwatchDeviceSignals();
-        this.clearAccessPointsItems();
-        this.clearNearbyItems();
+        this.clearItems(this.accessPointsItems);
+        this.clearItems(this.nearbyItems);
         this.indicator?.destroy();
         this.wifiService?.destroy();
 
@@ -184,12 +184,11 @@ export default class WifiSignalPlusExtension extends Extension {
         this.accessPointsSeparator = null;
         this.accessPointsSection = null;
         this.accessPointsItems = [];
-        this.accessPointsUpdatePending = false;
         this.nearbySeparator = null;
         this.nearbySection = null;
         this.nearbyItems = [];
         this.refreshPending = false;
-        this.nearbyUpdatePending = false;
+        this.refreshQueued = false;
         this.currentConnectedSsid = undefined;
         this.currentConnectedBssid = undefined;
         this.isMenuOpen = false;
@@ -227,7 +226,7 @@ export default class WifiSignalPlusExtension extends Extension {
         menu.connect('open-state-changed', (_menu, isOpen: boolean) => {
             this.isMenuOpen = isOpen;
             if (isOpen) {
-                this.stopBackgroundScanTimer();
+                this.backgroundScanTimeout = this.stopTimer(this.backgroundScanTimeout);
                 this.scheduleRefresh();
             } else {
                 this.startBackgroundScanTimer();
@@ -237,21 +236,17 @@ export default class WifiSignalPlusExtension extends Extension {
 
         this.addConnectionHeader(menu);
 
-        const sectionHeaders = ['Performance', 'Signal'];
+        for (const section of MENU_SECTIONS) {
+            menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(section.title));
 
-        const SIGNAL_SECTION_INDEX = 1;
-
-        MENU_STRUCTURE.forEach((section, index) => {
-            menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(sectionHeaders[index]));
-
-            if (index === SIGNAL_SECTION_INDEX) {
+            if (section.hasGraph) {
                 this.addSignalGraph(menu);
             }
 
-            for (const { id, label } of section) {
-                this.addMenuItem(menu, id, label, ITEMS_WITH_BAR.has(id));
+            for (const { id, label, withBar } of section.items) {
+                this.addMenuItem(menu, id, label, Boolean(withBar));
             }
-        });
+        }
 
         this.accessPointsSeparator = new PopupMenu.PopupSeparatorMenuItem('Access Points');
         this.accessPointsSeparator.visible = false;
@@ -272,7 +267,7 @@ export default class WifiSignalPlusExtension extends Extension {
         item.add_style_class_name('wifi-connection-header');
 
         const leftBox = new St.BoxLayout({
-            vertical: true,
+            orientation: Clutter.Orientation.VERTICAL,
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
@@ -312,7 +307,7 @@ export default class WifiSignalPlusExtension extends Extension {
         menu: PopupMenu.PopupMenu,
         id: MenuItemId,
         label: string,
-        withBar = false,
+        withBar = false
     ): void {
         const item = new PopupMenu.PopupBaseMenuItem({ reactive: false });
         item.add_style_class_name('wifi-popup-item');
@@ -333,19 +328,21 @@ export default class WifiSignalPlusExtension extends Extension {
 
         let barFill: St.Widget | undefined;
         if (withBar) {
-            const box = new St.BoxLayout({ vertical: true, x_expand: true });
+            const box = new St.BoxLayout({
+                orientation: Clutter.Orientation.VERTICAL,
+                x_expand: true,
+            });
 
             const row = new St.BoxLayout({ x_expand: true });
             row.add_child(labelWidget);
             row.add_child(valueWidget);
             box.add_child(row);
 
-            const barTrack = new St.Widget({
-                style_class: 'wifi-bar-track',
-                x_expand: true,
-            });
-            barFill = new St.Widget({ style_class: 'wifi-bar-fill' });
-            barTrack.add_child(barFill);
+            const { barTrack, barFill: fill } = this.createBarGauge(
+                null,
+                () => this.menuItems.get(id)?.barPercent
+            );
+            barFill = fill;
             box.add_child(barTrack);
 
             item.add_child(box);
@@ -355,7 +352,7 @@ export default class WifiSignalPlusExtension extends Extension {
         }
 
         menu.addMenuItem(item);
-        this.menuItems.set(id, { item, label: labelWidget, value: valueWidget, barFill });
+        this.menuItems.set(id, { value: valueWidget, barFill });
     }
 
     private addSignalGraph(menu: PopupMenu.PopupMenu): void {
@@ -396,7 +393,7 @@ export default class WifiSignalPlusExtension extends Extension {
         const mapY = (dbm: number): number => {
             const normalized = Math.max(
                 0,
-                Math.min(1, (dbm - MIN_SIGNAL_DBM) / (MAX_SIGNAL_DBM - MIN_SIGNAL_DBM)),
+                Math.min(1, (dbm - MIN_SIGNAL_DBM) / (MAX_SIGNAL_DBM - MIN_SIGNAL_DBM))
             );
             return height * (1 - normalized);
         };
@@ -406,7 +403,7 @@ export default class WifiSignalPlusExtension extends Extension {
 
         const latest = this.signalHistory[this.signalHistory.length - 1];
         const quality = getSignalQuality(latest as SignalDbm);
-        const [r, g, b] = SIGNAL_QUALITY_COLORS[quality] ?? [0.2, 0.52, 0.89];
+        const [r, g, b] = hexToRgb(SIGNAL_QUALITY_BAR_COLORS[quality] ?? '#3584e4');
 
         // Filled area
         cr.moveTo(startX, height);
@@ -437,6 +434,7 @@ export default class WifiSignalPlusExtension extends Extension {
         entry.value.set_text(value);
 
         if (entry.barFill !== undefined && barPercent !== undefined) {
+            entry.barPercent = barPercent;
             const trackWidth = entry.barFill.get_parent()?.width ?? 0;
             if (trackWidth > 0) {
                 entry.barFill.set_width(Math.round((barPercent / 100) * trackWidth));
@@ -444,22 +442,48 @@ export default class WifiSignalPlusExtension extends Extension {
         }
     }
 
+    private createGenerationGicon(generation: WifiGeneration): Gio.FileIcon | null {
+        const iconFilename = getGenerationIconFilename(generation);
+        if (!iconFilename) return null;
+
+        const iconPath = GLib.build_filenamev([this.path, 'icons', iconFilename]);
+        return new Gio.FileIcon({ file: Gio.File.new_for_path(iconPath) });
+    }
+
+    private createBarGauge(
+        color: string | null,
+        getPercent: () => number | undefined
+    ): { barTrack: St.Widget; barFill: St.Widget } {
+        const barTrack = new St.Widget({ style_class: 'wifi-bar-track', x_expand: true });
+        const barFill = new St.Widget({ style_class: 'wifi-bar-fill' });
+        if (color) {
+            barFill.set_style(`background-color: ${color};`);
+        }
+        barTrack.add_child(barFill);
+        barTrack.connect('notify::allocation', () => {
+            const percent = getPercent();
+            if (percent !== undefined && barTrack.width > 0) {
+                barFill.set_width(Math.round((percent / 100) * barTrack.width));
+            }
+        });
+        return { barTrack, barFill };
+    }
+
     private updateHeaderIcon(generation: WifiGeneration): void {
         if (!this.headerIcon) return;
 
-        const iconFilename = getGenerationIconFilename(generation);
-        if (!iconFilename) {
+        const gicon = this.createGenerationGicon(generation);
+        if (!gicon) {
             this.headerIcon.visible = false;
             return;
         }
 
-        const iconPath = GLib.build_filenamev([this.path, 'icons', iconFilename]);
-        const file = Gio.File.new_for_path(iconPath);
-        this.headerIcon.gicon = new Gio.FileIcon({ file });
+        this.headerIcon.gicon = gicon;
         this.headerIcon.visible = true;
     }
 
     private refreshPending = false;
+    private refreshQueued = false;
 
     private scheduleRefresh(): void {
         this.refresh().catch(e => {
@@ -468,24 +492,44 @@ export default class WifiSignalPlusExtension extends Extension {
     }
 
     private async refresh(): Promise<void> {
-        if (!this.wifiService || !this.label || this.refreshPending) return;
+        if (!this.wifiService || !this.label) return;
+        if (this.refreshPending) {
+            this.refreshQueued = true;
+            return;
+        }
 
+        const epoch = this.enableEpoch;
         this.refreshPending = true;
         try {
             const info = await this.wifiService.getConnectionInfo();
-            if (!this.wifiService) return;
+            if (epoch !== this.enableEpoch || !this.wifiService) return;
+
+            const nextBssid = isConnected(info) ? info.bssid : undefined;
+            if (
+                nextBssid &&
+                this.currentConnectedBssid &&
+                nextBssid !== this.currentConnectedBssid
+            ) {
+                this.signalHistory.length = 0;
+            }
 
             this.currentConnectedSsid = isConnected(info) ? info.ssid : undefined;
-            this.currentConnectedBssid = isConnected(info) ? info.bssid : undefined;
+            this.currentConnectedBssid = nextBssid;
             this.updateIndicatorLabel(info);
             this.updateMenuContent(info);
 
             if (this.isMenuOpen) {
-                await this.updateAccessPoints();
-                await this.updateNearbyNetworks();
+                this.updateAccessPoints();
+                this.updateNearbyNetworks();
             }
         } finally {
-            this.refreshPending = false;
+            if (epoch === this.enableEpoch) {
+                this.refreshPending = false;
+                if (this.refreshQueued) {
+                    this.refreshQueued = false;
+                    this.scheduleRefresh();
+                }
+            }
         }
     }
 
@@ -495,17 +539,18 @@ export default class WifiSignalPlusExtension extends Extension {
         this.clearGenerationStyles();
 
         if (!isConnected(info)) {
+            if (this.isMenuOpen) {
+                this.indicator.menu.close(BoxPointer.PopupAnimation.NONE);
+            }
             this.indicator.visible = false;
             return;
         }
 
         this.indicator.visible = true;
 
-        const iconFilename = getGenerationIconFilename(info.generation);
-        if (iconFilename) {
-            const iconPath = GLib.build_filenamev([this.path, 'icons', iconFilename]);
-            const file = Gio.File.new_for_path(iconPath);
-            this.icon.gicon = new Gio.FileIcon({ file });
+        const gicon = this.createGenerationGicon(info.generation);
+        if (gicon) {
+            this.icon.gicon = gicon;
             this.icon.visible = true;
             this.label.visible = false;
         } else {
@@ -543,13 +588,13 @@ export default class WifiSignalPlusExtension extends Extension {
             this.headerIcon.visible = false;
         }
 
-        for (const section of MENU_STRUCTURE) {
-            for (const { id } of section) {
+        for (const section of MENU_SECTIONS) {
+            for (const { id } of section.items) {
                 this.updateMenuItem(id, PLACEHOLDER, 0);
             }
         }
 
-        this.clearAccessPointsItems();
+        this.clearItems(this.accessPointsItems);
         this.setAccessPointsVisible(false);
 
         this.signalHistory.length = 0;
@@ -559,20 +604,19 @@ export default class WifiSignalPlusExtension extends Extension {
     private showConnectedState(info: ConnectedInfo): void {
         this.headerSsidLabel?.set_text(info.ssid);
         this.headerGenerationLabel?.set_text(getGenerationDescription(info.generation));
-        this.headerBandLabel?.set_text(this.formatBand(info));
+        this.headerBandLabel?.set_text(`${info.band} · Ch ${info.channel}`);
         this.updateHeaderIcon(info.generation);
-        this.updateMenuItem(
-            'bitrate',
-            this.formatBitrate(info),
-            this.getSpeedPercent(info),
-        );
+        this.updateMenuItem('bitrate', formatBitrate(info), getSpeedPercent(info));
         this.updateMenuItem(
             'channelWidth',
-            this.formatChannelWidth(info.channelWidth),
-            this.getWidthPercent(info.channelWidth),
+            info.channelWidth !== null ? `${info.channelWidth} MHz` : PLACEHOLDER,
+            getWidthPercent(info.channelWidth)
         );
-        this.updateMenuItem('mcs', this.formatModulation(info));
-        this.updateMenuItem('signal', this.formatSignal(info.signalStrength));
+        this.updateMenuItem('mcs', formatModulation(info));
+        this.updateMenuItem(
+            'signal',
+            `${info.signalStrength} dBm (${getSignalQuality(info.signalStrength)})`
+        );
         this.updateMenuItem('security', info.security);
         this.updateMenuItem('bssid', info.bssid);
 
@@ -587,79 +631,17 @@ export default class WifiSignalPlusExtension extends Extension {
         this.signalGraph?.queue_repaint();
     }
 
-    private getSpeedPercent(info: ConnectedInfo): number {
-        const speed = Math.max(info.txBitrate ?? 0, info.rxBitrate ?? 0, info.bitrate);
-        if (speed <= 0) return 0;
-        return Math.min(100, (Math.log(1 + speed) / Math.log(1 + MAX_SPEED_MBPS)) * 100);
-    }
+    private updateAccessPoints(): void {
+        if (!this.wifiService || !this.accessPointsSection) return;
 
-    private getWidthPercent(width: ChannelWidthMHz | null): number {
-        if (width === null) return 0;
-        return Math.min(100, (width / MAX_CHANNEL_WIDTH_MHZ) * 100);
-    }
-
-    private formatBand(info: ConnectedInfo): string {
-        return `${info.band} · Ch ${info.channel}`;
-    }
-
-    private formatBitrate(info: ConnectedInfo): string {
-        const { txBitrate, rxBitrate, bitrate } = info;
-
-        if (txBitrate !== null && rxBitrate !== null) {
-            const tx = txBitrate as number;
-            const rx = rxBitrate as number;
-            return tx === rx ? `${tx} Mbit/s` : `↑${tx} ↓${rx} Mbit/s`;
-        } else if (txBitrate !== null) {
-            return `↑${txBitrate} Mbit/s`;
-        } else if (rxBitrate !== null) {
-            return `↓${rxBitrate} Mbit/s`;
-        }
-        return `${bitrate} Mbit/s`;
-    }
-
-    private formatChannelWidth(width: ChannelWidthMHz | null): string {
-        return width !== null ? `${width} MHz` : PLACEHOLDER;
-    }
-
-    private formatModulation(info: ConnectedInfo): string {
-        const parts: string[] = [];
-
-        if (info.mcs !== null) {
-            parts.push(`MCS ${info.mcs}`);
-        }
-        if (info.nss !== null) {
-            parts.push(`${info.nss}×${info.nss} MIMO`);
-        }
-        if (info.guardInterval !== null) {
-            parts.push(`GI ${info.guardInterval}µs`);
-        }
-
-        return parts.length > 0 ? parts.join(' · ') : PLACEHOLDER;
-    }
-
-    private formatSignal(signalStrength: SignalDbm): string {
-        const quality = getSignalQuality(signalStrength);
-        return `${signalStrength} dBm (${quality})`;
-    }
-
-    private async updateAccessPoints(): Promise<void> {
-        if (!this.wifiService || !this.accessPointsSection || this.accessPointsUpdatePending) return;
+        this.clearItems(this.accessPointsItems);
 
         if (!this.currentConnectedSsid) {
-            this.clearAccessPointsItems();
             this.setAccessPointsVisible(false);
             return;
         }
 
-        this.accessPointsUpdatePending = true;
-        let accessPoints: ScannedNetwork[];
-        try {
-            accessPoints = await this.wifiService.getAccessPointsForSsid(this.currentConnectedSsid);
-        } finally {
-            this.accessPointsUpdatePending = false;
-        }
-
-        this.clearAccessPointsItems();
+        const accessPoints = this.wifiService.getAccessPointsForSsid(this.currentConnectedSsid);
 
         if (accessPoints.length <= 1) {
             this.setAccessPointsVisible(false);
@@ -685,31 +667,23 @@ export default class WifiSignalPlusExtension extends Extension {
         }
     }
 
-    private clearAccessPointsItems(): void {
-        for (const item of this.accessPointsItems) {
+    private clearItems(items: PopupMenu.PopupBaseMenuItem[]): void {
+        for (const item of items) {
             item.destroy();
         }
-        this.accessPointsItems = [];
+        items.length = 0;
     }
 
-    private async updateNearbyNetworks(): Promise<void> {
-        if (!this.wifiService || !this.nearbySection || this.nearbyUpdatePending) return;
+    private updateNearbyNetworks(): void {
+        if (!this.wifiService || !this.nearbySection) return;
 
-        this.nearbyUpdatePending = true;
-        let grouped: Map<string, ScannedNetwork[]>;
-        try {
-            grouped = await this.wifiService.getAvailableNetworks(this.currentConnectedSsid);
-        } finally {
-            this.nearbyUpdatePending = false;
-        }
+        const grouped = this.wifiService.getAvailableNetworks(this.currentConnectedSsid);
 
         const expandedSsids = new Set(
-            this.nearbyItems
-                .filter(card => card.menu.isOpen)
-                .map(card => card._ssid),
+            this.nearbyItems.filter(card => card.menu.isOpen).map(card => card._ssid)
         );
 
-        this.clearNearbyItems();
+        this.clearItems(this.nearbyItems);
 
         for (const [ssid, networks] of grouped) {
             const card = this.createNetworkCard(ssid, networks[0], networks);
@@ -725,7 +699,7 @@ export default class WifiSignalPlusExtension extends Extension {
     private createNetworkCard(
         ssid: string,
         bestAp: ScannedNetwork,
-        allAps: ScannedNetwork[],
+        allAps: ScannedNetwork[]
     ): NearbyNetworkCard {
         const card = new PopupMenu.PopupSubMenuMenuItem(ssid) as NearbyNetworkCard;
         card._ssid = ssid;
@@ -733,9 +707,12 @@ export default class WifiSignalPlusExtension extends Extension {
 
         const barTrack = this.createCardHeader(card, ssid, bestAp, allAps.length);
 
-        card.menu.connect('open-state-changed', (_menu: PopupMenu.PopupSubMenu, isOpen: boolean): undefined => {
-            barTrack.visible = !isOpen;
-        });
+        card.menu.connect(
+            'open-state-changed',
+            (_menu: PopupMenu.PopupSubMenu, isOpen: boolean): undefined => {
+                barTrack.visible = !isOpen;
+            }
+        );
 
         for (const ap of allAps) {
             const row = this.createApRow(ap);
@@ -749,7 +726,7 @@ export default class WifiSignalPlusExtension extends Extension {
         card: PopupMenu.PopupSubMenuMenuItem,
         ssid: string,
         bestAp: ScannedNetwork,
-        apCount: number,
+        apCount: number
     ): St.Widget {
         const headerBox = new St.BoxLayout({
             style_class: 'wifi-nearby-card-header',
@@ -757,7 +734,7 @@ export default class WifiSignalPlusExtension extends Extension {
             y_align: Clutter.ActorAlign.CENTER,
         });
 
-        const genIcon = this.createGenerationIcon(bestAp.generation);
+        const genIcon = this.createGenerationIcon(bestAp.generation, 'wifi-nearby-card-icon', 16);
         if (genIcon) {
             headerBox.add_child(genIcon);
         }
@@ -773,36 +750,27 @@ export default class WifiSignalPlusExtension extends Extension {
         const metricsBox = this.createCardMetrics(bestAp, apCount);
         headerBox.add_child(metricsBox);
 
-        const outerBox = new St.BoxLayout({ vertical: true, x_expand: true });
+        const outerBox = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
+        });
         outerBox.add_child(headerBox);
 
         const quality = getSignalQualityFromPercent(bestAp.signalPercent);
         const signalColor = SIGNAL_QUALITY_BAR_COLORS[quality] ?? '#ffffff';
 
-        const barTrack = new St.Widget({
-            style_class: 'wifi-bar-track',
-            x_expand: true,
-        });
-        const barFill = new St.Widget({ style_class: 'wifi-bar-fill' });
-        barFill.set_style(`background-color: ${signalColor};`);
-        barTrack.add_child(barFill);
+        const { barTrack } = this.createBarGauge(signalColor, () => bestAp.signalPercent as number);
         outerBox.add_child(barTrack);
 
-        barTrack.connect('notify::allocation', () => {
-            const trackWidth = barTrack.width;
-            if (trackWidth > 0) {
-                barFill.set_width(Math.round(((bestAp.signalPercent as number) / 100) * trackWidth));
-            }
-        });
-
         card.replace_child(card.label, outerBox);
+        card.label.destroy();
 
-        // Remove the expander (identified by .popup-menu-item-expander)
+        // Hide the expander (identified by .popup-menu-item-expander) instead of destroying it,
+        // because PopupSubMenuMenuItem._setOpenState() animates _triangle on open/close.
         for (const child of card.get_children()) {
             const widget = child as St.Widget;
             if (widget.has_style_class_name?.('popup-menu-item-expander')) {
-                card.remove_child(child);
-                child.destroy();
+                widget.visible = false;
                 break;
             }
         }
@@ -819,9 +787,10 @@ export default class WifiSignalPlusExtension extends Extension {
         // Security badge
         const secBadge = new St.Label({
             text: ap.security,
-            style_class: ap.security === 'Open'
-                ? 'wifi-nearby-badge wifi-nearby-badge-open'
-                : 'wifi-nearby-badge',
+            style_class:
+                ap.security === 'Open'
+                    ? 'wifi-nearby-badge wifi-nearby-badge-open'
+                    : 'wifi-nearby-badge',
             y_align: Clutter.ActorAlign.CENTER,
         });
         box.add_child(secBadge);
@@ -839,74 +808,79 @@ export default class WifiSignalPlusExtension extends Extension {
         return box;
     }
 
-    private createApRow(ap: ScannedNetwork, connectedIndicator: 'connected' | 'spacer' | 'none' = 'none'): PopupMenu.PopupBaseMenuItem {
+    private createApRow(
+        ap: ScannedNetwork,
+        connectedIndicator: 'connected' | 'spacer' | 'none' = 'none'
+    ): PopupMenu.PopupBaseMenuItem {
         const item = new PopupMenu.PopupBaseMenuItem({ reactive: false });
         item.add_style_class_name('wifi-nearby-ap');
 
-        if (connectedIndicator === 'connected') {
-            const connectedIcon = new St.Icon({
+        const indicator = this.createConnectedIndicator(connectedIndicator);
+        if (indicator) {
+            item.add_child(indicator);
+        }
+
+        const outerBox = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
+        });
+        const signalColor =
+            SIGNAL_QUALITY_BAR_COLORS[getSignalQualityFromPercent(ap.signalPercent)] ?? '#ffffff';
+
+        outerBox.add_child(this.createApInfoRow(ap, signalColor));
+        outerBox.add_child(
+            this.createBarGauge(signalColor, () => ap.signalPercent as number).barTrack
+        );
+
+        item.add_child(outerBox);
+        return item;
+    }
+
+    private createConnectedIndicator(state: 'connected' | 'spacer' | 'none'): St.Widget | null {
+        if (state === 'connected') {
+            return new St.Icon({
                 icon_name: 'emblem-ok-symbolic',
                 icon_size: 12,
                 style_class: 'wifi-ap-connected-icon',
                 y_align: Clutter.ActorAlign.CENTER,
             });
-            item.add_child(connectedIcon);
-        } else if (connectedIndicator === 'spacer') {
-            const spacer = new St.Widget({ style_class: 'wifi-ap-icon-spacer' });
-            item.add_child(spacer);
         }
+        return state === 'spacer' ? new St.Widget({ style_class: 'wifi-ap-icon-spacer' }) : null;
+    }
 
-        const outerBox = new St.BoxLayout({ vertical: true, x_expand: true });
-
-        // Info row: generation + BSSID + details + signal%
+    private createApInfoRow(ap: ScannedNetwork, signalColor: string): St.BoxLayout {
         const infoRow = new St.BoxLayout({ x_expand: true });
 
-        const genIconFilename = getGenerationIconFilename(ap.generation);
-        if (genIconFilename) {
-            const iconPath = GLib.build_filenamev([this.path, 'icons', genIconFilename]);
-            const genIcon = new St.Icon({
-                gicon: new Gio.FileIcon({ file: Gio.File.new_for_path(iconPath) }),
-                style_class: 'wifi-ap-gen-icon',
-                y_align: Clutter.ActorAlign.CENTER,
-            });
+        const genIcon = this.createGenerationIcon(ap.generation, 'wifi-ap-gen-icon');
+        if (genIcon) {
             infoRow.add_child(genIcon);
         }
 
-        const bssidLabel = new St.Label({
-            text: ap.bssid.toUpperCase(),
-            style_class: 'wifi-nearby-ap-bssid',
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        infoRow.add_child(bssidLabel);
-
-        const detailParts: string[] = [];
-        detailParts.push(ap.band);
-        detailParts.push(`Ch ${ap.channel}`);
-        if ((ap.bandwidth as number) > 20) {
-            detailParts.push(`${ap.bandwidth} MHz`);
-        }
-
-        const detailsLabel = new St.Label({
-            text: detailParts.join(' · '),
-            style_class: 'wifi-nearby-ap-details',
-            x_expand: true,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        infoRow.add_child(detailsLabel);
+        infoRow.add_child(
+            new St.Label({
+                text: ap.bssid.toUpperCase(),
+                style_class: 'wifi-nearby-ap-bssid',
+                y_align: Clutter.ActorAlign.CENTER,
+            })
+        );
+        infoRow.add_child(
+            new St.Label({
+                text: formatApDetails(ap),
+                style_class: 'wifi-nearby-ap-details',
+                x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+            })
+        );
 
         if ((ap.maxBitrate as number) > 0) {
-            const speedQuality = getSpeedQuality(ap.maxBitrate);
             const speedLabel = new St.Label({
                 text: `${ap.maxBitrate} Mbit/s`,
                 style_class: 'wifi-nearby-ap-speed',
                 y_align: Clutter.ActorAlign.CENTER,
             });
-            speedLabel.set_style(`color: ${SPEED_QUALITY_COLORS[speedQuality]};`);
+            speedLabel.set_style(`color: ${SPEED_QUALITY_COLORS[getSpeedQuality(ap.maxBitrate)]};`);
             infoRow.add_child(speedLabel);
         }
-
-        const quality = getSignalQualityFromPercent(ap.signalPercent);
-        const signalColor = SIGNAL_QUALITY_BAR_COLORS[quality] ?? '#ffffff';
 
         const signalLabel = new St.Label({
             text: `${ap.signalPercent}%`,
@@ -916,56 +890,27 @@ export default class WifiSignalPlusExtension extends Extension {
         signalLabel.set_style(`color: ${signalColor};`);
         infoRow.add_child(signalLabel);
 
-        outerBox.add_child(infoRow);
-
-        // Signal bar
-        const barTrack = new St.Widget({
-            style_class: 'wifi-bar-track',
-            x_expand: true,
-        });
-        const barFill = new St.Widget({
-            style_class: 'wifi-bar-fill',
-        });
-        barFill.set_style(`background-color: ${signalColor};`);
-        barTrack.add_child(barFill);
-        outerBox.add_child(barTrack);
-
-        // Set bar width after allocation
-        barTrack.connect('notify::allocation', () => {
-            const trackWidth = barTrack.width;
-            if (trackWidth > 0) {
-                barFill.set_width(Math.round(((ap.signalPercent as number) / 100) * trackWidth));
-            }
-        });
-
-        item.add_child(outerBox);
-        return item;
+        return infoRow;
     }
 
-    private createGenerationIcon(generation: WifiGeneration): St.Icon | null {
-        const iconFilename = getGenerationIconFilename(generation);
-        if (!iconFilename) return null;
-
-        const iconPath = GLib.build_filenamev([this.path, 'icons', iconFilename]);
-        const file = Gio.File.new_for_path(iconPath);
+    private createGenerationIcon(
+        generation: WifiGeneration,
+        styleClass: string,
+        iconSize?: number
+    ): St.Icon | null {
+        const gicon = this.createGenerationGicon(generation);
+        if (!gicon) return null;
 
         return new St.Icon({
-            gicon: new Gio.FileIcon({ file }),
-            icon_size: 16,
-            style_class: 'wifi-nearby-card-icon',
+            gicon,
+            ...(iconSize !== undefined ? { icon_size: iconSize } : {}),
+            style_class: styleClass,
             y_align: Clutter.ActorAlign.CENTER,
         });
     }
 
-    private clearNearbyItems(): void {
-        for (const item of this.nearbyItems) {
-            item.destroy();
-        }
-        this.nearbyItems = [];
-    }
-
     private startRefreshTimer(): void {
-        this.stopRefreshTimer();
+        this.refreshTimeout = this.stopTimer(this.refreshTimeout);
         this.refreshTimeout = GLib.timeout_add_seconds(
             GLib.PRIORITY_DEFAULT,
             REFRESH_INTERVAL_SECONDS,
@@ -976,15 +921,8 @@ export default class WifiSignalPlusExtension extends Extension {
         );
     }
 
-    private stopRefreshTimer(): void {
-        if (this.refreshTimeout !== null) {
-            GLib.source_remove(this.refreshTimeout);
-            this.refreshTimeout = null;
-        }
-    }
-
     private startBackgroundScanTimer(): void {
-        this.stopBackgroundScanTimer();
+        this.backgroundScanTimeout = this.stopTimer(this.backgroundScanTimeout);
         this.backgroundScanTimeout = GLib.timeout_add_seconds(
             GLib.PRIORITY_DEFAULT,
             BACKGROUND_SCAN_INTERVAL_SECONDS,
@@ -995,10 +933,10 @@ export default class WifiSignalPlusExtension extends Extension {
         );
     }
 
-    private stopBackgroundScanTimer(): void {
-        if (this.backgroundScanTimeout !== null) {
-            GLib.source_remove(this.backgroundScanTimeout);
-            this.backgroundScanTimeout = null;
+    private stopTimer(id: number | null): null {
+        if (id !== null) {
+            GLib.source_remove(id);
         }
+        return null;
     }
 }
