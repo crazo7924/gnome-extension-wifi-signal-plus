@@ -1,6 +1,8 @@
-# WiFi Signal Plus
+# WiFi Signal Plus (Fork)
 
 GNOME Shell extension that displays the WiFi generation (4/5/6/7) in the top bar, with detailed connection info in a popup menu.
+
+> Fork of [JalilArfaoui/gnome-extension-wifi-signal-plus](https://github.com/JalilArfaoui/gnome-extension-wifi-signal-plus), maintained at [crazo7924/gnome-extension-wifi-signal-plus](https://github.com/crazo7924/gnome-extension-wifi-signal-plus).
 
 ## Features
 
@@ -39,6 +41,8 @@ Install from [extensions.gnome.org](https://extensions.gnome.org/) (search for "
 ### From source
 
 ```bash
+git clone https://github.com/crazo7924/gnome-extension-wifi-signal-plus.git
+cd gnome-extension-wifi-signal-plus
 npm install
 npm run install-extension
 ```
@@ -46,7 +50,7 @@ npm run install-extension
 Then reload GNOME Shell (log out/in on Wayland) and enable the extension:
 
 ```bash
-gnome-extensions enable wifi-signal-plus@jalil.arfaoui.net
+gnome-extensions enable wifi-signal-plus@crazo7924.github.io
 ```
 
 ## Development
