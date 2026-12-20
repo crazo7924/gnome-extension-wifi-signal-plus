@@ -2,6 +2,10 @@
  * Pure WiFi radio, signal, security, and display formatting helpers.
  *
  * Kept free of `gi://` imports so all functions are directly testable in Node.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) Jalil Arfaoui <jalil@arfaoui.net>
+ * Copyright (C) 2026 Bharat Dev Burman <bharat.singh7924@gmail.com>
  */
 
 import {

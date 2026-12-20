@@ -78,3 +78,6 @@ Pure TypeScript modules are kept free of `gi://` imports so they can be unit-tes
 ## License
 
 [GPL-2.0](LICENSE)
+
+- Copyright (C) Jalil Arfaoui <jalil@arfaoui.net>
+- Copyright (C) 2026 Bharat Dev Burman <bharat.singh7924@gmail.com>

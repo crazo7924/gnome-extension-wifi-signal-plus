@@ -2,6 +2,10 @@
  * WiFi Information Service
  *
  * Retrieves connection details from NetworkManager and `iw` command.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) Jalil Arfaoui <jalil@arfaoui.net>
+ * Copyright (C) 2026 Bharat Dev Burman <bharat.singh7924@gmail.com>
  */
 
 import Gio from 'gi://Gio';

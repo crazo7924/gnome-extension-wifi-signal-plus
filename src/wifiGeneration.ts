@@ -2,6 +2,10 @@
  * WiFi Generation Detection
  *
  * Parses `iw dev <interface> link` output to detect WiFi 4/5/6/7.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) Jalil Arfaoui <jalil@arfaoui.net>
+ * Copyright (C) 2026 Bharat Dev Burman <bharat.singh7924@gmail.com>
  */
 
 import {

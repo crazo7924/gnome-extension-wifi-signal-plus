@@ -1,5 +1,9 @@
 /**
  * Core type definitions for WiFi Signal Plus
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) Jalil Arfaoui <jalil@arfaoui.net>
+ * Copyright (C) 2026 Bharat Dev Burman <bharat.singh7924@gmail.com>
  */
 
 declare const brand: unique symbol;

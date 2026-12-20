@@ -2,6 +2,10 @@
  * WiFi Signal Plus - GNOME Shell Extension
  *
  * Displays WiFi generation (4/5/6/7) in the top bar with detailed info on hover.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) Jalil Arfaoui <jalil@arfaoui.net>
+ * Copyright (C) 2026 Bharat Dev Burman <bharat.singh7924@gmail.com>
  */
 
 import Clutter from 'gi://Clutter';
